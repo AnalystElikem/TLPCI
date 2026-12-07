@@ -2393,12 +2393,26 @@ const fetchAllMinisterPersonRecords = cache(async function fetchAllMinisterPerso
   return getCachedMinisterPersonRecords();
 });
 
-/** General Overseer first, then office holders (Directors etc.), then everyone else A to Z. */
+/**
+ * Named national offices are listed first, in this fixed order, then everyone
+ * else alphabetically. A minister can hold several titles (office is a
+ * " · "-joined string), so each office is matched anywhere within it.
+ */
+const MINISTER_OFFICE_ORDER: RegExp[] = [
+  /general overseer/i,
+  /general secretary/i,
+  /director of missions/i,
+  /director of christian education/i,
+  /pastors['’]?\s*rep/i,
+  /men['’]?s fellowship pastor/i,
+];
+
 function ministerListOrder(m: Minister): number {
-  if (/general overseer/i.test(m.office ?? "")) return 0;
-  const office = (m.office ?? "").trim().toLowerCase();
-  if (office && office !== m.positionType.trim().toLowerCase()) return 1;
-  return 2;
+  const office = m.office ?? "";
+  for (let i = 0; i < MINISTER_OFFICE_ORDER.length; i++) {
+    if (MINISTER_OFFICE_ORDER[i].test(office)) return i;
+  }
+  return MINISTER_OFFICE_ORDER.length;
 }
 
 /** Ministers grouped by current position from ERPNext Person records. */
