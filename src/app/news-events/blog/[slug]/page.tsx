@@ -16,6 +16,51 @@ export async function generateStaticParams() {
   return items.map((item) => ({ slug: encodeURIComponent(String(item.id)) }));
 }
 
+// Read a JPEG/PNG's pixel dimensions from its header bytes. Declaring
+// og:image:width/height makes WhatsApp, Facebook, etc. render the large
+// banner-style preview instead of a small square thumbnail. Best-effort:
+// returns null on any problem so metadata generation never fails.
+async function imageDimensions(
+  url: string
+): Promise<{ width: number; height: number } | null> {
+  try {
+    const res = await fetch(url, { next: { revalidate: 86400 } });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    // PNG: width/height are big-endian uint32 at bytes 16 and 20.
+    if (buf.length > 24 && buf.toString("ascii", 1, 4) === "PNG") {
+      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+    }
+    // JPEG: scan segments for a Start-Of-Frame marker, read its dimensions.
+    if (buf[0] === 0xff && buf[1] === 0xd8) {
+      let o = 2;
+      while (o + 9 < buf.length) {
+        if (buf[o] !== 0xff) {
+          o++;
+          continue;
+        }
+        const marker = buf[o + 1];
+        const isSOF =
+          marker >= 0xc0 &&
+          marker <= 0xcf &&
+          marker !== 0xc4 &&
+          marker !== 0xc8 &&
+          marker !== 0xcc;
+        if (isSOF) {
+          return {
+            height: buf.readUInt16BE(o + 5),
+            width: buf.readUInt16BE(o + 7),
+          };
+        }
+        o += 2 + buf.readUInt16BE(o + 2);
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const item = await getBlogPost(decodeURIComponent(slug));
@@ -27,6 +72,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // WhatsApp, Facebook, X, etc. show the article image and title.
   const url = blogPostPath(item.id);
   const image = item.image || "/og-share.jpg";
+  const size = item.image ? await imageDimensions(item.image) : null;
+  const ogImage = size
+    ? { url: image, alt: item.title, width: size.width, height: size.height }
+    : { url: image, alt: item.title };
   return {
     title: item.title,
     description: item.excerpt,
@@ -36,7 +85,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       title: item.title,
       description: item.excerpt,
       url,
-      images: [{ url: image, alt: item.title }],
+      images: [ogImage],
     },
     twitter: {
       card: "summary_large_image",
