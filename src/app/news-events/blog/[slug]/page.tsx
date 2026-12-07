@@ -19,9 +19,31 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const item = await getBlogPost(decodeURIComponent(slug));
+  if (!item) {
+    return { title: "Latest News" };
+  }
+  // Per-article link preview (Open Graph / Twitter). Falls back to the site
+  // share image when a post has no cover. The post's own cover is used so
+  // WhatsApp, Facebook, X, etc. show the article image and title.
+  const url = blogPostPath(item.id);
+  const image = item.image || "/og-share.jpg";
   return {
-    title: item ? item.title : "Latest News",
-    description: item?.excerpt,
+    title: item.title,
+    description: item.excerpt,
+    alternates: { canonical: url },
+    openGraph: {
+      type: "article",
+      title: item.title,
+      description: item.excerpt,
+      url,
+      images: [{ url: image, alt: item.title }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: item.title,
+      description: item.excerpt,
+      images: [image],
+    },
   };
 }
 
